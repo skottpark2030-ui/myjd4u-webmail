@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나라장터 입찰공고 수집 · 국제운송</title>
+<style>
+  :root{
+    --bg:#f5f5f7; --panel:#ffffff; --ink:#1c1c1e; --sub:#6b7280;
+    --line:#d2d2d7; --line-soft:#e8e8ed; --head:#f2f2f7;
+    --accent:#0071e3; --accent-ink:#ffffff; --ok:#16a34a; --warn:#b45309; --err:#dc2626;
+    --gutter:16px; --radius:12px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Pretendard","Apple SD Gothic Neo",
+                "Malgun Gothic",system-ui,sans-serif;
+    font-size:13px; line-height:1.5;
+    word-break:keep-all; overflow-wrap:break-word;
+  }
+  .wrap{max-width:1560px; margin:0 auto; padding:20px var(--gutter) 40px;}
+
+  /* ── 헤더 ───────────────────────────────────────────── */
+  header{
+    background:#111114; color:#fff; border-radius:var(--radius);
+    padding:16px 20px; margin-bottom:var(--gutter);
+    display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  }
+  header h1{margin:0; font-size:18px; font-weight:700; letter-spacing:-.2px;}
+  header .sub{margin-top:3px; font-size:11px; color:#9ca3af; font-weight:400;}
+  .ver{
+    font-size:11px; font-weight:600; color:#d1d5db;
+    border:1px solid #3f3f46; border-radius:999px; padding:4px 10px;
+  }
+
+  /* ── 패널 ───────────────────────────────────────────── */
+  .panel{
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:var(--radius);
+    padding:14px 16px; margin-bottom:var(--gutter);
+    box-shadow:0 1px 2px rgba(0,0,0,.04), inset 0 1px 0 rgba(255,255,255,.6);
+  }
+  .panel h2{margin:0 0 10px; font-size:13px; font-weight:700;}
+  .panel h2 small{font-weight:400; color:var(--sub); font-size:11px; margin-left:6px;}
+
+  .row{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+  .row + .row{margin-top:8px;}
+  label{font-size:11px; color:var(--sub); font-weight:600; min-width:78px;}
+  input[type=text], input[type=url], select{
+    flex:1 1 240px; min-width:180px; height:34px; padding:0 10px;
+    border:1px solid var(--line); border-radius:8px; background:#fff;
+    font:inherit; font-size:12px; color:var(--ink);
+  }
+  input:focus, select:focus{outline:2px solid rgba(0,113,227,.35); outline-offset:1px; border-color:var(--accent);}
+  textarea{
+    width:100%; min-height:96px; padding:10px; border:1px solid var(--line); border-radius:8px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; resize:vertical;
+  }
+  button{
+    height:34px; padding:0 16px; border-radius:8px; border:1px solid transparent;
+    font:inherit; font-size:12px; font-weight:600; cursor:pointer;
+    background:var(--accent); color:var(--accent-ink);
+  }
+  button.ghost{background:#fff; color:var(--ink); border-color:var(--line);}
+  button:disabled{opacity:.45; cursor:not-allowed;}
+
+  .msg{font-size:11.5px; margin-top:8px; min-height:16px;}
+  .msg.ok{color:var(--ok);} .msg.warn{color:var(--warn);} .msg.err{color:var(--err);}
+
+  /* ── 요약 카드 ──────────────────────────────────────── */
+  .cards{display:grid; grid-template-columns:repeat(4,1fr); gap:var(--gutter); margin-bottom:var(--gutter);}
+  .card{
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:var(--radius);
+    padding:14px 16px; min-height:76px;
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+    box-shadow:0 1px 2px rgba(0,0,0,.04);
+  }
+  .card .k{font-size:11px; color:var(--sub); font-weight:600;}
+  .card .v{font-size:21px; font-weight:700; letter-spacing:-.4px; margin-top:4px; font-variant-numeric:tabular-nums;}
+  .card .u{font-size:11px; color:var(--sub); font-weight:500; margin-left:3px;}
+
+  /* ── 표 (문서 작성 표준 v2.1 §2) ─────────────────────── */
+  .tablebox{background:var(--panel); border:1px solid var(--line-soft); border-radius:var(--radius); overflow:hidden;}
+  .tablebar{
+    display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    padding:12px 16px; border-bottom:1px solid var(--line-soft); background:#fbfbfd;
+  }
+  .tablebar .t{font-size:13px; font-weight:700;}
+  .tablebar .t small{font-weight:400; color:var(--sub); font-size:11px; margin-left:6px;}
+  .scroll{overflow-x:auto;}
+  table{width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px;}
+  thead th{
+    text-align:center;                       /* §2-1 헤더는 예외 없이 가운데 */
+    vertical-align:middle;
+    background:var(--head); color:#1c1c1e; font-weight:700; font-size:11.5px;
+    padding:9px 6px; border-bottom:1px solid var(--line); white-space:nowrap;
+    position:sticky; top:0; z-index:1; cursor:pointer; user-select:none;
+  }
+  thead th .arw{color:var(--accent); font-size:9px; margin-left:3px;}
+  tbody td{
+    vertical-align:middle;                   /* §2-1 전 셀 세로 중간 */
+    padding:8px 0; border-bottom:1px solid var(--line-soft);
+  }
+  td.text{text-align:left;  padding-left:6px;  padding-right:6px;}   /* §2-1 텍스트 좌 + 여백 */
+  td.num {text-align:right; padding-right:6px; padding-left:6px;
+          font-variant-numeric:tabular-nums;}                         /* §2-1 숫자 우 + 여백 */
+  td.code{text-align:center;}
+  tbody tr:hover{background:#f7f9fc;}
+  td.nm{font-weight:500;}
+  td.nm a{color:var(--ink); text-decoration:none;}
+  td.nm a:hover{color:var(--accent); text-decoration:underline;}
+  .pill{
+    display:inline-block; min-width:38px; padding:2px 7px; border-radius:999px;
+    font-size:10.5px; font-weight:700; border:1px solid var(--line);
+    background:#fff; color:var(--sub);
+  }
+  .pill.용역{background:#eef4ff; color:#1d4ed8; border-color:#c7d9ff;}
+  .pill.물품{background:#f0fdf4; color:#15803d; border-color:#c6ecd2;}
+  .pill.공사{background:#fff7ed; color:#c2410c; border-color:#fdd7b5;}
+  .pill.외자{background:#faf5ff; color:#7e22ce; border-color:#e6d4fb;}
+  .empty{padding:44px 16px; text-align:center; color:var(--sub); font-size:12px;}
+
+  footer{margin-top:var(--gutter); font-size:10.5px; color:var(--sub); text-align:center;}
+
+  @media (max-width:980px){ .cards{grid-template-columns:repeat(2,1fr);} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>나라장터 입찰공고 수집 · 국제운송</h1>
+      <div class="sub">국제운송 · 국제물류 · 항공운송 · 해상운송 · 포워딩 · 복합운송 &nbsp;|&nbsp; 공고번호 기준 중복 제거 · 추정가격 내림차순</div>
+    </div>
+    <span class="ver">v1.0</span>
+  </header>
+
+  <!-- 데이터 소스 -->
+  <section class="panel">
+    <h2>데이터 소스<small>Apps Script 웹앱을 통해 조달청 OpenAPI 를 호출합니다 (브라우저 직접 호출은 CORS 로 차단됨)</small></h2>
+
+    <div class="row">
+      <label for="endpoint">웹앱 URL</label>
+      <input type="url" id="endpoint" placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+      <select id="months" title="조회 기간">
+        <option value="1" selected>최근 1개월</option>
+        <option value="2">최근 2개월</option>
+        <option value="3">최근 3개월</option>
+      </select>
+      <button id="btnLoad">불러오기</button>
+    </div>
+
+    <div class="row">
+      <label for="keywords">키워드</label>
+      <input type="text" id="keywords" value="국제운송,국제물류,항공운송,해상운송,포워딩,복합운송">
+    </div>
+
+    <div class="row">
+      <label for="paste">JSON 직접 입력</label>
+      <span style="font-size:11px;color:var(--sub);">웹앱 호출이 막히면 Apps Script 로그의 JSON 을 아래에 붙여넣고 [적용]</span>
+    </div>
+    <div class="row">
+      <textarea id="paste" placeholder='{"ok":true,"meta":{...},"rows":[...]}'></textarea>
+    </div>
+    <div class="row">
+      <button class="ghost" id="btnPaste">적용</button>
+      <button class="ghost" id="btnSample">샘플 구조 보기</button>
+    </div>
+
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <!-- 요약 -->
+  <div class="cards">
+    <div class="card"><div class="k">수집 공고</div><div class="v"><span id="cCount">0</span><span class="u">건</span></div></div>
+    <div class="card"><div class="k">추정가격 합계</div><div class="v"><span id="cSum">0</span><span class="u">원</span></div></div>
+    <div class="card"><div class="k">최대 추정가격</div><div class="v"><span id="cMax">0</span><span class="u">원</span></div></div>
+    <div class="card"><div class="k">조회 기간</div><div class="v" style="font-size:13px;font-weight:600;" id="cPeriod">—</div></div>
+  </div>
+
+  <!-- 표 -->
+  <section class="tablebox">
+    <div class="tablebar">
+      <div class="t">입찰공고 목록<small id="tSub">추정가격 내림차순</small></div>
+      <div class="row" style="gap:8px;">
+        <input type="text" id="filter" placeholder="공고명·기관 필터" style="flex:0 1 220px;height:30px;">
+        <button class="ghost" id="btnXlsx">엑셀(.xlsx) 다운로드</button>
+        <button class="ghost" id="btnCsv">CSV 다운로드</button>
+      </div>
+    </div>
+    <div class="scroll">
+      <table id="tbl">
+        <colgroup>
+          <col style="width:9%"><col style="width:5%"><col style="width:24%"><col style="width:10%">
+          <col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:8%">
+          <col style="width:12%"><col style="width:5%">
+        </colgroup>
+        <thead>
+          <tr id="thr"></tr>
+        </thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty">데이터가 없습니다. 위에서 웹앱 URL 을 입력해 불러오거나 JSON 을 붙여넣으세요.</div>
+  </section>
+
+  <footer>나라장터 입찰공고 수집 v1.0 &nbsp;·&nbsp; 출처 조달청 나라장터 입찰공고정보서비스(공공데이터포털) &nbsp;·&nbsp; © 2026 BTL Logistics Co., Ltd.</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function(){
+  'use strict';
+
+  /* 열 정의 — 라벨/정렬유형/너비(합 100%)는 문서 작성 표준 §2-2 에 따른다. */
+  var COLS = [
+    {key:'bidNtceNo',    label:'공고번호', cls:'code'},
+    {key:'bsnsDiv',      label:'업무구분', cls:'code'},
+    {key:'bidNtceNm',    label:'공고명',   cls:'text'},
+    {key:'ntceInsttNm',  label:'발주기관', cls:'text'},
+    {key:'dminsttNm',    label:'수요기관', cls:'text'},
+    {key:'bidNtceDt',    label:'게시일시', cls:'code'},
+    {key:'presmptPrce',  label:'추정가격', cls:'num'},
+    {key:'asignBdgtAmt', label:'배정예산', cls:'num'},
+    {key:'sucsfbidMthd', label:'낙찰방법', cls:'text'},
+    {key:'bidNtceSttus', label:'공고상태', cls:'code'}
+  ];
+
+  var state = { rows:[], meta:null, sort:{key:'presmptPrce', dir:-1}, filter:'' };
+
+  var $ = function(id){ return document.getElementById(id); };
+
+  function comma(n){
+    if (n === '' || n === null || n === undefined || isNaN(Number(n))) return '';
+    return Number(n).toLocaleString('ko-KR');
+  }
+  function dt(s){
+    if (!s) return '';
+    var d = String(s).replace(/[^0-9]/g,'');
+    if (d.length < 12) return String(s);
+    return d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)+' '+d.slice(8,10)+':'+d.slice(10,12);
+  }
+  function esc(s){
+    return String(s == null ? '' : s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function say(text, kind){
+    var m = $('msg'); m.textContent = text || ''; m.className = 'msg' + (kind ? ' '+kind : '');
+  }
+
+  /* ── 헤더 렌더 (클릭 정렬) ── */
+  function renderHead(){
+    $('thr').innerHTML = COLS.map(function(c){
+      var a = state.sort.key === c.key ? '<span class="arw">'+(state.sort.dir<0?'▼':'▲')+'</span>' : '';
+      return '<th data-k="'+c.key+'">'+esc(c.label)+a+'</th>';
+    }).join('');
+    Array.prototype.forEach.call($('thr').children, function(th){
+      th.onclick = function(){
+        var k = th.getAttribute('data-k');
+        if (state.sort.key === k) state.sort.dir *= -1;
+        else state.sort = {key:k, dir:(k==='presmptPrce'||k==='asignBdgtAmt') ? -1 : 1};
+        render();
+      };
+    });
+  }
+
+  function visibleRows(){
+    var f = state.filter.trim().toLowerCase();
+    var rows = !f ? state.rows.slice() : state.rows.filter(function(r){
+      return [r.bidNtceNm, r.ntceInsttNm, r.dminsttNm, r.bidNtceNo]
+        .join(' ').toLowerCase().indexOf(f) !== -1;
+    });
+    var k = state.sort.key, dir = state.sort.dir, isNum = (k==='presmptPrce'||k==='asignBdgtAmt');
+    rows.sort(function(a,b){
+      var x = a[k], y = b[k];
+      if (isNum){
+        var nx = (x===''||x==null)?null:Number(x), ny = (y===''||y==null)?null:Number(y);
+        if (nx===null && ny===null) return 0;
+        if (nx===null) return 1;            // 값 없는 건은 항상 뒤로
+        if (ny===null) return -1;
+        return (nx-ny)*dir;
+      }
+      return String(x==null?'':x).localeCompare(String(y==null?'':y), 'ko') * dir;
+    });
+    return rows;
+  }
+
+  function render(){
+    renderHead();
+    var rows = visibleRows();
+
+    $('tb').innerHTML = rows.map(function(r){
+      return '<tr>' + COLS.map(function(c){
+        var v = r[c.key], html;
+        if (c.cls === 'num')       html = comma(v);
+        else if (c.key === 'bidNtceDt') html = dt(v);
+        else if (c.key === 'bsnsDiv')   html = v ? '<span class="pill '+esc(v)+'">'+esc(v)+'</span>' : '';
+        else if (c.key === 'bidNtceNm') {
+          html = r.bidNtceUrl
+            ? '<a href="'+esc(r.bidNtceUrl)+'" target="_blank" rel="noopener">'+esc(v)+'</a>'
+            : esc(v);
+        }
+        else html = esc(v);
+        var cls = c.cls + (c.key==='bidNtceNm' ? ' nm' : '');
+        return '<td class="'+cls+'" title="'+esc(c.cls==='num'?comma(v):v)+'">'+html+'</td>';
+      }).join('') + '</tr>';
+    }).join('');
+
+    $('empty').style.display = rows.length ? 'none' : 'block';
+
+    var sum = 0, max = 0;
+    rows.forEach(function(r){
+      var n = Number(r.presmptPrce);
+      if (!isNaN(n)) { sum += n; if (n > max) max = n; }
+    });
+    $('cCount').textContent = comma(rows.length);
+    $('cSum').textContent   = comma(sum);
+    $('cMax').textContent   = comma(max);
+    $('cPeriod').textContent = state.meta
+      ? (String(state.meta.beginDt).slice(0,10) + ' ~ ' + String(state.meta.endDt).slice(0,10))
+      : '—';
+    $('tSub').textContent = state.sort.key === 'presmptPrce' && state.sort.dir === -1
+      ? '추정가격 내림차순' : '사용자 정렬';
+  }
+
+  /* ── 데이터 적재 ── */
+  function apply(payload){
+    if (!payload || payload.ok === false) throw new Error(payload && payload.error || '응답 형식 오류');
+    if (!Array.isArray(payload.rows)) throw new Error('rows 배열이 없습니다.');
+    state.rows = payload.rows;
+    state.meta = payload.meta || null;
+    state.sort = {key:'presmptPrce', dir:-1};
+    render();
+
+    var warn = state.meta && state.meta.warnings && state.meta.warnings.length;
+    say('불러오기 완료 · ' + comma(state.rows.length) + '건'
+        + (warn ? '  (일부 조합 실패 ' + warn + '건: ' + state.meta.warnings.join(' / ') + ')' : ''),
+        warn ? 'warn' : 'ok');
+  }
+
+  $('btnLoad').onclick = function(){
+    var url = $('endpoint').value.trim();
+    if (!url){ say('웹앱 URL 을 입력하세요.', 'err'); return; }
+    var q = url + (url.indexOf('?') === -1 ? '?' : '&')
+          + 'keywords=' + encodeURIComponent($('keywords').value.trim())
+          + '&months='  + encodeURIComponent($('months').value);
+
+    say('조회 중… 키워드 × 업무구분 조합이 많아 30~90초가 걸립니다.');
+    $('btnLoad').disabled = true;
+
+    fetch(q, {method:'GET', redirect:'follow'})
+      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+      .then(apply)
+      .catch(function(e){
+        say('호출 실패: ' + e.message +
+            '  → 웹앱을 "액세스 권한: 모든 사용자"로 배포했는지 확인하거나, ' +
+            'Apps Script 에서 run() 실행 후 JSON 을 아래에 붙여넣으세요.', 'err');
+      })
+      .then(function(){ $('btnLoad').disabled = false; });
+  };
+
+  $('btnPaste').onclick = function(){
+    try { apply(JSON.parse($('paste').value)); }
+    catch(e){ say('JSON 파싱 실패: ' + e.message, 'err'); }
+  };
+
+  $('btnSample').onclick = function(){
+    $('paste').value = JSON.stringify({
+      ok:true,
+      meta:{beginDt:'2026-08-01 00:00', endDt:'2026-09-01 00:00', keywords:['국제운송'], warnings:[]},
+      rows:[{bidNtceNo:'20260800000', bsnsDiv:'용역', bidNtceNm:'(예시) 국제운송 용역',
+             ntceInsttNm:'○○청', dminsttNm:'○○청', bidNtceDt:'202608150900',
+             presmptPrce:1234567890, asignBdgtAmt:1300000000,
+             sucsfbidMthd:'협상에 의한 계약', bidNtceSttus:'공고중',
+             bidNtceOrd:'00', bidNtceUrl:''}]
+    }, null, 2);
+    say('샘플 구조를 넣었습니다. [적용]을 누르면 렌더링을 확인할 수 있습니다.', 'warn');
+  };
+
+  $('filter').oninput = function(){ state.filter = this.value; render(); };
+
+  /* ── 내보내기 ── */
+  function exportRows(){
+    return visibleRows().map(function(r){
+      var o = {};
+      COLS.forEach(function(c){
+        o[c.label] = (c.cls === 'num')
+          ? (r[c.key] === '' || r[c.key] == null ? '' : Number(r[c.key]))
+          : (c.key === 'bidNtceDt' ? dt(r[c.key]) : (r[c.key] == null ? '' : r[c.key]));
+      });
+      o['차수']    = r.bidNtceOrd || '';
+      o['상세URL'] = r.bidNtceUrl || '';
+      return o;
+    });
+  }
+
+  function stamp(){
+    var d = new Date(), p = function(n){ return ('0'+n).slice(-2); };
+    return '' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate());
+  }
+
+  $('btnXlsx').onclick = function(){
+    var rows = exportRows();
+    if (!rows.length){ say('내보낼 데이터가 없습니다.', 'err'); return; }
+    if (typeof XLSX === 'undefined'){
+      say('XLSX 라이브러리를 불러오지 못했습니다(오프라인). CSV 로 대신 받으세요.', 'err');
+      return;
+    }
+    var ws = XLSX.utils.json_to_sheet(rows);
+    // §2-2 열 너비 비례 배분 + §2-3 천단위 콤마
+    ws['!cols'] = [{wch:14},{wch:8},{wch:46},{wch:18},{wch:18},{wch:17},
+                   {wch:15},{wch:15},{wch:22},{wch:10},{wch:6},{wch:40}];
+    var range = XLSX.utils.decode_range(ws['!ref']);
+    for (var R = 1; R <= range.e.r; R++){
+      [6,7].forEach(function(C){                     // 추정가격·배정예산 열
+        var cell = ws[XLSX.utils.encode_cell({r:R, c:C})];
+        if (cell && typeof cell.v === 'number') cell.z = '#,##0';
+      });
+    }
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '입찰공고');
+    XLSX.writeFile(wb, '나라장터_국제운송_입찰공고.' + stamp() + '.v1.0.xlsx');
+    say('엑셀 파일을 저장했습니다. (' + comma(rows.length) + '건)', 'ok');
+  };
+
+  $('btnCsv').onclick = function(){
+    var rows = exportRows();
+    if (!rows.length){ say('내보낼 데이터가 없습니다.', 'err'); return; }
+    var heads = Object.keys(rows[0]);
+    var q = function(v){ return '"' + String(v == null ? '' : v).replace(/"/g,'""') + '"'; };
+    var csv = '﻿' + [heads.map(q).join(',')]
+      .concat(rows.map(function(r){ return heads.map(function(h){ return q(r[h]); }).join(','); }))
+      .join('\r\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
+    a.download = '나라장터_국제운송_입찰공고.' + stamp() + '.v1.0.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    say('CSV 파일을 저장했습니다. (' + comma(rows.length) + '건)', 'ok');
+  };
+
+  renderHead();
+  render();
+})();
+</script>
+</body>
+</html>
