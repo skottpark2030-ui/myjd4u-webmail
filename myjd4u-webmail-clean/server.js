@@ -66,6 +66,17 @@ function restore(req) {
   if (c) { req.session.creds = c; return true; }
   return false;
 }
+// 저장된 로그인 정보가 더 이상 맞지 않으면(주소 변경·비밀번호 변경) 쿠키와 세션을 지우고 401 → 화면이 로그인 창으로 돌아간다.
+function dropLogin(req, res) {
+  res.clearCookie(KEEP_COOKIE, { path: '/' });
+  if (req.session) req.session.creds = null;
+}
+function authFail(e, req, res) {
+  if (!(e && (e.authenticationFailed || /AUTHENTICATIONFAILED|Invalid credentials|authentication failed/i.test(String(e.responseText || e.message))))) return false;
+  dropLogin(req, res);
+  res.status(401).json({ error: '로그인 정보가 바뀌었습니다. 다시 로그인해 주십시오.' });
+  return true;
+}
 function requireAuth(req, res, next) {
   if (restore(req)) return next();
   return res.status(401).json({ error: '로그인이 필요합니다.' });
@@ -140,7 +151,7 @@ app.get('/api/messages', requireAuth, async (req, res) => {
       res.json({ box: which, total, messages: out });
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: '목록을 불러오지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '목록을 불러오지 못했습니다: ' + e.message }); }
 });
 
 // 메일 읽기
@@ -171,7 +182,7 @@ app.get('/api/message/:uid', requireAuth, async (req, res) => {
       });
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: '메일을 불러오지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '메일을 불러오지 못했습니다: ' + e.message }); }
 });
 
 // 첨부 다운로드
@@ -196,7 +207,7 @@ app.get('/api/attachment/:uid', requireAuth, async (req, res) => {
       res.send(att.content);
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: e.message }); }
 });
 
 // 보내기 (첨부 포함)
@@ -219,9 +230,10 @@ app.post('/api/send', requireAuth, async (req, res) => {
       body: JSON.stringify({ user: creds.email, pass: creds.password, from: creds.email, to: envelope.to, raw: raw.toString('base64') })
     });
     const out = await r.json().catch(() => ({}));
-    if (!r.ok) return res.status(r.status === 401 ? 401 : 502).json({ error: out.error || ('전송 실패 (중계 ' + r.status + ')') });
+    if (r.status === 401) { dropLogin(req, res); return res.status(401).json({ error: '로그인 정보가 바뀌었습니다. 다시 로그인해 주십시오.' }); }
+    if (!r.ok) return res.status(502).json({ error: out.error || ('전송 실패 (중계 ' + r.status + ')') });
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: '전송 실패: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '전송 실패: ' + e.message }); }
 });
 
 // 삭제 → 휴지통으로 이동 (받은/보낸편지함에서). 휴지통에서 호출하면 영구 삭제.
@@ -243,7 +255,7 @@ app.post('/api/delete/:uid', requireAuth, async (req, res) => {
       }
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
 });
 
 // 여러 통 삭제 → 휴지통으로 이동. 휴지통에서 호출하면 영구 삭제.
@@ -266,7 +278,7 @@ app.post('/api/delete-many', requireAuth, async (req, res) => {
     } finally { lock.release(); }
     await client.logout();
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
 });
 // 여러 통 복원 (휴지통 → 받은편지함)
 app.post('/api/restore-many', requireAuth, async (req, res) => {
@@ -280,7 +292,7 @@ app.post('/api/restore-many', requireAuth, async (req, res) => {
     try { await client.messageMove(set, 'INBOX', { uid: true }); } finally { lock.release(); }
     await client.logout();
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: '복원하지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '복원하지 못했습니다: ' + e.message }); }
 });
 
 // 휴지통 → 받은편지함으로 복원
@@ -295,7 +307,7 @@ app.post('/api/restore/:uid', requireAuth, async (req, res) => {
       res.json({ ok: true });
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: '복원하지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '복원하지 못했습니다: ' + e.message }); }
 });
 
 // 휴지통 비우기 (전체 영구 삭제)
@@ -311,7 +323,7 @@ app.post('/api/empty-trash', requireAuth, async (req, res) => {
       res.json({ ok: true, removed: total });
     } finally { lock.release(); }
     await client.logout();
-  } catch (e) { res.status(500).json({ error: '휴지통을 비우지 못했습니다: ' + e.message }); }
+  } catch (e) { if (authFail(e, req, res)) return; res.status(500).json({ error: '휴지통을 비우지 못했습니다: ' + e.message }); }
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
