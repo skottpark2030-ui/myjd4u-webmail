@@ -209,6 +209,43 @@ app.post('/api/delete/:uid', requireAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
 });
 
+// 여러 통 삭제 → 휴지통으로 이동. 휴지통에서 호출하면 영구 삭제.
+function uidSet(body) {
+  const uids = (Array.isArray(body && body.uids) ? body.uids : []).map(u => String(u).trim()).filter(u => /^\d+$/.test(u));
+  return uids.length && uids.length <= 500 ? uids.join(',') : null;
+}
+app.post('/api/delete-many', requireAuth, async (req, res) => {
+  const which = String((req.body && req.body.box) || 'INBOX').toUpperCase();
+  const set = uidSet(req.body);
+  if (!set) return res.status(400).json({ error: '선택한 메일이 없습니다.' });
+  const client = newImap(req.session.creds);
+  try {
+    await client.connect();
+    const box = await resolveBox(client, which);
+    const lock = await client.getMailboxLock(box);
+    try {
+      if (which === 'TRASH') await client.messageDelete(set, { uid: true });
+      else await client.messageMove(set, await resolveBox(client, 'TRASH'), { uid: true });
+    } finally { lock.release(); }
+    await client.logout();
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: '삭제하지 못했습니다: ' + e.message }); }
+});
+// 여러 통 복원 (휴지통 → 받은편지함)
+app.post('/api/restore-many', requireAuth, async (req, res) => {
+  const set = uidSet(req.body);
+  if (!set) return res.status(400).json({ error: '선택한 메일이 없습니다.' });
+  const client = newImap(req.session.creds);
+  try {
+    await client.connect();
+    const trash = await resolveBox(client, 'TRASH');
+    const lock = await client.getMailboxLock(trash);
+    try { await client.messageMove(set, 'INBOX', { uid: true }); } finally { lock.release(); }
+    await client.logout();
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: '복원하지 못했습니다: ' + e.message }); }
+});
+
 // 휴지통 → 받은편지함으로 복원
 app.post('/api/restore/:uid', requireAuth, async (req, res) => {
   const client = newImap(req.session.creds);
