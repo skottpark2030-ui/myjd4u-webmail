@@ -16,7 +16,8 @@ const PORT = process.env.PORT || 3000;
 
 const IMAP_HOST = 'imap.zoho.com', IMAP_PORT = 993;
 // 보내기: Cloudflare Worker 중계 → smtp.zoho.com:465 (Render 무료 플랜 SMTP 차단 회피)
-const RELAY_URL = process.env.SMTP_RELAY_URL || 'https://www.myjd4u.com/api/smtp-relay';
+// www.myjd4u.com 은 Bot Fight Mode 가 서버 호출을 막으므로 pages.dev 주소로 호출한다.
+const RELAY_URL = process.env.SMTP_RELAY_URL || 'https://myjd4u.pages.dev/api/smtp-relay';
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '30mb' }));
