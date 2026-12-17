@@ -35,7 +35,7 @@ function newImap(creds) {
 }
 // ---- 로그인 유지: 서버가 재시작하거나 잠들어도 풀리지 않게 로그인 정보를 암호화(AES-256-GCM)한 쿠키로 보관 ----
 // 키는 Render 환경변수 SESSION_SECRET(무작위 12자 이상, 길수록 안전)에서 만든다. 없거나 짧으면 로그인 유지 기능을 끈다.
-const KEEP_COOKIE = 'mj_wm', KEEP_DAYS = 30;
+const KEEP_COOKIE = 'mj_wm', KEEP_DAYS = 365; // 웹메일을 열 때마다 1년씩 다시 연장된다
 const KEEP_KEY = (process.env.SESSION_SECRET || '').length >= 12 && process.env.SESSION_SECRET !== 'please-change-this-secret'
   ? crypto.createHash('sha256').update('webmail-keep:' + process.env.SESSION_SECRET).digest() : null;
 if (!KEEP_KEY) console.log('SESSION_SECRET 이 없거나 짧아 로그인 유지 쿠키를 쓰지 않습니다.');
@@ -117,7 +117,10 @@ app.post('/api/login', async (req, res) => {
 app.get('/api/health', (req, res) => res.json({ ok: true, keepLogin: !!KEEP_KEY }));
 app.post('/api/logout', (req, res) => { res.clearCookie(KEEP_COOKIE, { path: '/' }); req.session.destroy(() => res.json({ ok: true })); });
 app.get('/api/me', (req, res) => {
-  if (restore(req)) return res.json({ email: req.session.creds.email });
+  if (restore(req)) {
+    if (KEEP_KEY) res.cookie(KEEP_COOKIE, sealCreds(req.session.creds), keepOpts()); // 열 때마다 유지 기간 연장
+    return res.json({ email: req.session.creds.email });
+  }
   res.status(401).json({ error: 'no session' });
 });
 
