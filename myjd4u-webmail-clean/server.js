@@ -1,6 +1,6 @@
 /**
  * myjd4u 웹메일 백엔드
- * - Zoho IMAP(받기) + SMTP(보내기)
+ * - Zoho IMAP(받기) + SMTP(보내기, www.myjd4u.com/api/smtp-relay 중계)
  * - 받은편지함 / 보낸편지함, 메일 읽기, 첨부 다운로드, 첨부 보내기
  * 필요: Zoho Mail Lite 이상(IMAP/SMTP) + 앱 전용 비밀번호
  */
@@ -9,13 +9,14 @@ const express = require('express');
 const session = require('express-session');
 const { ImapFlow } = require('imapflow');
 const { simpleParser } = require('mailparser');
-const nodemailer = require('nodemailer');
+const MailComposer = require('nodemailer/lib/mail-composer');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 const IMAP_HOST = 'imap.zoho.com', IMAP_PORT = 993;
-const SMTP_HOST = 'smtp.zoho.com', SMTP_PORT = 465;
+// 보내기: Cloudflare Worker 중계 → smtp.zoho.com:465 (Render 무료 플랜 SMTP 차단 회피)
+const RELAY_URL = process.env.SMTP_RELAY_URL || 'https://www.myjd4u.com/api/smtp-relay';
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '30mb' }));
@@ -167,16 +168,21 @@ app.post('/api/send', requireAuth, async (req, res) => {
   if (!to) return res.status(400).json({ error: '받는 사람을 입력하세요.' });
   const creds = req.session.creds;
   try {
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST, port: SMTP_PORT, secure: true,
-      auth: { user: creds.email, pass: creds.password }
-    });
     const mailAtt = (attachments || []).map(a => ({
       filename: a.filename,
       content: Buffer.from(a.dataBase64 || '', 'base64'),
       contentType: a.contentType || undefined
     }));
-    await transporter.sendMail({ from: creds.email, to, subject: subject || '', text: text || '', attachments: mailAtt });
+    // Render 무료 플랜은 SMTP 포트(465)를 막으므로, 완성된 메일(MIME)을 Cloudflare 중계로 넘겨 Zoho SMTP 로 보낸다.
+    const mail = new MailComposer({ from: creds.email, to, subject: subject || '', text: text || '', attachments: mailAtt }).compile();
+    const envelope = mail.getEnvelope();
+    const raw = await mail.build();
+    const r = await fetch(RELAY_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: creds.email, pass: creds.password, from: creds.email, to: envelope.to, raw: raw.toString('base64') })
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) return res.status(r.status === 401 ? 401 : 502).json({ error: out.error || ('전송 실패 (중계 ' + r.status + ')') });
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: '전송 실패: ' + e.message }); }
 });
