@@ -10,6 +10,7 @@ const session = require('express-session');
 const { ImapFlow } = require('imapflow');
 const { simpleParser } = require('mailparser');
 const MailComposer = require('nodemailer/lib/mail-composer');
+const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -32,8 +33,41 @@ function newImap(creds) {
   return new ImapFlow({ host: IMAP_HOST, port: IMAP_PORT, secure: true,
     auth: { user: creds.email, pass: creds.password }, logger: false });
 }
+// ---- 로그인 유지: 서버가 재시작하거나 잠들어도 풀리지 않게 로그인 정보를 암호화(AES-256-GCM)한 쿠키로 보관 ----
+// 키는 Render 환경변수 SESSION_SECRET(무작위 12자 이상, 길수록 안전)에서 만든다. 없거나 짧으면 로그인 유지 기능을 끈다.
+const KEEP_COOKIE = 'mj_wm', KEEP_DAYS = 30;
+const KEEP_KEY = (process.env.SESSION_SECRET || '').length >= 12 && process.env.SESSION_SECRET !== 'please-change-this-secret'
+  ? crypto.createHash('sha256').update('webmail-keep:' + process.env.SESSION_SECRET).digest() : null;
+if (!KEEP_KEY) console.log('SESSION_SECRET 이 없거나 짧아 로그인 유지 쿠키를 쓰지 않습니다.');
+function sealCreds(c) {
+  const iv = crypto.randomBytes(12), ci = crypto.createCipheriv('aes-256-gcm', KEEP_KEY, iv);
+  const body = Buffer.concat([ci.update(JSON.stringify({ e: c.email, p: c.password, t: Date.now() }), 'utf8'), ci.final()]);
+  return Buffer.concat([iv, ci.getAuthTag(), body]).toString('base64url');
+}
+function openCreds(tok) {
+  try {
+    const b = Buffer.from(String(tok), 'base64url');
+    const de = crypto.createDecipheriv('aes-256-gcm', KEEP_KEY, b.subarray(0, 12));
+    de.setAuthTag(b.subarray(12, 28));
+    const o = JSON.parse(Buffer.concat([de.update(b.subarray(28)), de.final()]).toString('utf8'));
+    if (!o.e || !o.p || Date.now() - o.t > KEEP_DAYS * 864e5) return null;
+    return { email: o.e, password: o.p };
+  } catch (_) { return null; }
+}
+function readCookie(req, name) {
+  const m = (req.headers.cookie || '').split(/;\s*/).find(x => x.startsWith(name + '='));
+  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+}
+const keepOpts = () => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: KEEP_DAYS * 864e5, path: '/' });
+function restore(req) {
+  if (req.session && req.session.creds) return true;
+  if (!KEEP_KEY) return false;
+  const c = openCreds(readCookie(req, KEEP_COOKIE));
+  if (c) { req.session.creds = c; return true; }
+  return false;
+}
 function requireAuth(req, res, next) {
-  if (req.session && req.session.creds) return next();
+  if (restore(req)) return next();
   return res.status(401).json({ error: '로그인이 필요합니다.' });
 }
 // 메일함 경로 찾기 (special-use \Sent / \Trash 우선)
@@ -63,14 +97,16 @@ app.post('/api/login', async (req, res) => {
   try {
     await client.connect(); await client.logout();
     req.session.creds = { email, password };
+    if (KEEP_KEY) res.cookie(KEEP_COOKIE, sealCreds(req.session.creds), keepOpts());
     res.json({ ok: true, email });
   } catch (e) {
     res.status(401).json({ error: '로그인 실패. 앱 전용 비밀번호/IMAP 설정/플랜(Mail Lite 이상)을 확인하세요.' });
   }
 });
-app.post('/api/logout', (req, res) => req.session.destroy(() => res.json({ ok: true })));
+app.get('/api/health', (req, res) => res.json({ ok: true, keepLogin: !!KEEP_KEY }));
+app.post('/api/logout', (req, res) => { res.clearCookie(KEEP_COOKIE, { path: '/' }); req.session.destroy(() => res.json({ ok: true })); });
 app.get('/api/me', (req, res) => {
-  if (req.session && req.session.creds) return res.json({ email: req.session.creds.email });
+  if (restore(req)) return res.json({ email: req.session.creds.email });
   res.status(401).json({ error: 'no session' });
 });
 
